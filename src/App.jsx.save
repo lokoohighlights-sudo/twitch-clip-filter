@@ -1,0 +1,56 @@
+import React, { useState } from 'react'; import { Card, CardContent } from '@/components/ui/card'; import { Button } from '@/components/ui/button'; /* Twitch Clip Finder — zeigt Jahr, Monat und Tag (z. B. 2025-10-07) Verbessert: Zeigt deutliche Fehlermeldung, wenn kein Token oder Client-ID gesetzt ist. */ function getViteEnv(key, fallback = '') { try { if (typeof import.meta !== 'undefined' && import.meta.env && typeof import.meta.env[key] !== 'undefined') { return import.meta.env[key]; } } catch (e) {} return fallback; } export default function TwitchClipFinder() { const today = new Date(); const year = today.getFullYear(); const month = (today.getMonth() + 1).toString().padStart(2, '0'); const day = today.getDate().toString().padStart(2, '0'); // Jahr, Monat und Tag anzeigen const defaultStart = ${year}-${month}-${day}; const defaultEnd = today.toISOString().split('T')[0]; const [channel, setChannel] = useState(''); const [startDate, setStartDate] = useState(defaultStart); const [endDate, setEndDate] = useState(defaultEnd); const [clips, setClips] = useState([]); const [loading, setLoading] = useState(false); const [error, setError] = useState(''); const clientId = getViteEnv('VITE_TWITCH_CLIENT_ID', ''); const tokenRaw = getViteEnv('VITE_TWITCH_TOKEN', ''); const proxyBase = getViteEnv('VITE_TWITCH_PROXY_URL', ''); const normalizedToken = tokenRaw ? (tokenRaw.startsWith('Bearer ') ? tokenRaw : Bearer ${tokenRaw}) : ''; const fetchClips = async () => { setError(''); setClips([]); const username = channel.trim().replace(/^@/, ''); if (!username) { setError('Bitte gib einen Twitch-Kanalnamen ein (ohne @).'); return; } if (!clientId || !normalizedToken) { setError('⚠️ Keine Twitch-Credentials gefunden.\n\nBitte setze folgende Umgebungsvariablen in deiner .env-Datei:\n- VITE_TWITCH_CLIENT_ID=deine_client_id\n- VITE_TWITCH_TOKEN=dein_token (nur zum Testen)\n\nOder richte eine Server-Proxy-Route ein und setze:\n- VITE_TWITCH_PROXY_URL=https://dein-proxy-endpunkt'); return; } const useProxy = Boolean(proxyBase); setLoading(true); try { const handleResponse = async (resp, context) => { if (!resp.ok) { let body = ''; try { body = await resp.text(); } catch (e) { body = ''; } throw new Error(${context} — HTTP ${resp.status}${body ? : ${body} : ''}); } return resp.json(); }; let userData; if (useProxy) { const base = proxyBase.replace(/\/+$/, ''); const url = ${base}/users?login=${encodeURIComponent(username)}; const resp = await fetch(url); userData = await handleResponse(resp, 'Proxy /users'); } else { const url = https://api.twitch.tv/helix/users?login=${encodeURIComponent(username)}; const resp = await fetch(url, { headers: { 'Client-ID': clientId, 'Authorization': normalizedToken }, }); userData = await handleResponse(resp, 'Twitch /users'); } if (!userData?.data || userData.data.length === 0) { setError('Kanal nicht gefunden oder keine Berechtigung (401). Prüfe Kanalname und Token/Proxy.'); setLoading(false); return; } const userId = userData.data[0].id; const started_at = new Date(startDate).toISOString(); const ended_at = new Date(endDate || startDate).toISOString(); let clipData; if (useProxy) { const base = proxyBase.replace(/\/+$/, ''); const url = new URL(${base}/clips); url.searchParams.set('broadcaster_id', userId); url.searchParams.set('started_at', started_at); url.searchParams.set('ended_at', ended_at); url.searchParams.set('first', '100'); const resp = await fetch(url.toString()); clipData = await handleResponse(resp, 'Proxy /clips'); } else { const url = new URL('https://api.twitch.tv/helix/clips'); url.searchParams.set('broadcaster_id', userId); url.searchParams.set('started_at', started_at); url.searchParams.set('ended_at', ended_at); url.searchParams.set('first', '100'); const resp = await fetch(url.toString(), { headers: { 'Client-ID': clientId, 'Authorization': normalizedToken }, }); clipData = await handleResponse(resp, 'Twitch /clips'); } setClips(Array.isArray(clipData?.data) ? clipData.data : []); } catch (err) { console.error('Fehler beim Laden der Clips:', err); setError(err?.message || String(err)); } finally { setLoading(false); } }; return ( <div className="p-6 max-w-3xl mx-auto space-y-4"> <h1 className="text-2xl font-bold text-center">🎬 Twitch Clip Finder nach Datum</h1> <div className="grid grid-cols-1 md:grid-cols-2 gap-3"> <input type="text" placeholder="Twitch Kanalname (ohne @)" className="p-2 border rounded" value={channel} onChange={(e) => setChannel(e.target.value)} /> <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="p-2 border rounded text-center" /> <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="p-2 border rounded" /> </div> {error && <div className="text-red-600 whitespace-pre-line">{error}</div>} <Button onClick={fetchClips} disabled={loading} className="w-full"> {loading ? 'Lädt Clips...' : 'Clips suchen'} </Button> <div className="grid gap-4 mt-6"> {clips.length === 0 && !loading && !error && <p className="text-center">Keine Clips gefunden.</p>} {clips.map((clip) => ( <Card key={clip.id}> <CardContent className="p-4"> <h2 className="font-semibold">{clip.title}</h2> <p className="text-sm text-gray-500"> {new Date(clip.created_at).toLocaleString()} — {clip.view_count} Aufrufe </p> <a href={clip.url} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline" > Clip ansehen </a> </CardContent> </Card> ))} </div> </div> ); }
+<div className="p-6 max-w-3xl mx-auto space-y-4">
+      <h1 className="text-2xl font-bold text-center">🎬 Twitch Clip Finder nach Datum</h1>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <input
+          type="text"
+          placeholder="Twitch Kanalname (ohne @)"
+          className="p-2 border rounded"
+          value={channel}
+          onChange={(e) => setChannel(e.target.value)}
+        />
+        <input
+          type="date"
+          value={startDate}
+          onChange={(e) => setStartDate(e.target.value)}
+          className="p-2 border rounded text-center"
+        />
+        <input
+          type="date"
+          value={endDate}
+          onChange={(e) => setEndDate(e.target.value)}
+          className="p-2 border rounded"
+        />
+      </div>
+
+      {error && <div className="text-red-600 whitespace-pre-line">{error}</div>}
+
+      <Button onClick={fetchClips} disabled={loading} className="w-full">
+        {loading ? 'Lädt Clips...' : 'Clips suchen'}
+      </Button>
+
+      <div className="grid gap-4 mt-6">
+        {clips.length === 0 && !loading && !error && <p className="text-center">Keine Clips gefunden.</p>}
+        {clips.map((clip) => (
+          <Card key={clip.id}>
+            <CardContent className="p-4">
+              <h2 className="font-semibold">{clip.title}</h2>
+              <p className="text-sm text-gray-500">
+                {new Date(clip.created_at).toLocaleString()} — {clip.view_count} Aufrufe
+              </p>
+              <a
+                href={clip.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-blue-600 hover:underline"
+              >
+                Clip ansehen
+              </a>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </div>
+ );
+}
